@@ -830,11 +830,16 @@ class Connection:
                     else:
                         if self.debug:
                             self.logger.debug("- timed out waiting for keepalive pong")
-                        with self.send_context():
-                            self.protocol.fail(
-                                CloseCode.INTERNAL_ERROR,
-                                "keepalive ping timeout",
-                            )
+                        try:
+                            with self.send_context():
+                                self.protocol.fail(
+                                    CloseCode.INTERNAL_ERROR,
+                                    "keepalive ping timeout",
+                                )
+                        except ConnectionClosed:
+                            # Ignore ConnectionClosed exceptions raised from
+                            # send_context(), which mean the connection is closed.
+                            pass
                         break
         except Exception:
             self.logger.error("keepalive ping failed", exc_info=True)

@@ -855,6 +855,25 @@ class ClientConnectionTests(LoggingTestCase, ThreadTestCase):
         # 8 ms: check that the connection is closed.
         self.assertEqual(self.connection.state, CLOSED)
 
+    def test_keepalive_times_out_without_eof(self):
+        """keepalive closes the connection cleanly when peer drops frames and EOF."""
+        self.connection.ping_interval = MS
+        self.connection.ping_timeout = MS
+        self.connection.close_timeout = MS
+        with self.assertNoLogs("websockets", logging.ERROR):
+            with self.drop_eof_rcvd(), self.drop_frames_rcvd():
+                self.connection.start_keepalive()
+                self.connection.keepalive_thread.join()
+        self.assertEqual(self.connection.state, CLOSED)
+        with self.assertRaises(ConnectionClosedError) as raised:
+            self.connection.recv()
+        self.assertEqual(
+            str(raised.exception),
+            "sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        )
+        if self.LOCAL is CLIENT:
+            self.assertIsInstance(raised.exception.__cause__, TimeoutError)
+
     @patch("random.getrandbits")
     def test_keepalive_ignores_timeout(self, getrandbits):
         """keepalive ignores timeouts if ping_timeout isn't set."""

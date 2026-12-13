@@ -749,7 +749,11 @@ class Connection:
         """
         assert isinstance(event, Frame)
         if event.opcode in DATA_OPCODES:
-            self.recv_messages.put(event)
+            try:
+                self.recv_messages.put(event)
+            except EOFError:
+                # close_socket() ran concurrently and closed the assembler.
+                pass
 
         if event.opcode is PONG:
             self.acknowledge_pings(bytes(event.data))

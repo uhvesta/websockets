@@ -509,6 +509,20 @@ class ServerTests(EvalShellMixin, LoggingTestCase, unittest.TestCase):
 
         self.assertTrue(server.socket_closed.is_set())
 
+    def test_shutdown_without_serve_forever(self):
+        """Server can be shut down even if serve_forever was never called."""
+        with serve(handler, "localhost", 0) as server:
+            pass
+        self.assertTrue(server.socket_closed.is_set())
+
+    def test_shutdown_concurrent_with_serve_forever(self):
+        """Server handles shutdown racing with serve_forever startup."""
+        with serve(handler, "localhost", 0) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            self.addCleanup(thread.join)
+        self.assertTrue(server.socket_closed.is_set())
+
 
 class SecureServerTests(EvalShellMixin, unittest.TestCase):
     def test_connection(self):

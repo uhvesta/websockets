@@ -278,6 +278,10 @@ class Server:
         # threads to handle them.
         self.socket_closed = threading.Event()
 
+        # Synchronize startup of serve_forever() with shutdown().
+        self.serving = False
+        self.shutting_down = False
+
     @property
     def connections(self) -> set[ServerConnection]:
         """
@@ -308,6 +312,12 @@ class Server:
                 server.serve_forever()
 
         """
+        with self.lock:
+            if self.shutting_down:
+                self.socket_closed.set()
+                return
+            self.serving = True
+
         poller = selectors.DefaultSelector()
         if sys.platform != "win32":
             poller.register(self.shutdown_watcher, selectors.EVENT_READ)
@@ -350,6 +360,7 @@ class Server:
                 thread.start()
         finally:
             self.socket_closed.set()
+            poller.close()
             if sys.platform != "win32":
                 self.shutdown_watcher.close()
 
@@ -380,6 +391,10 @@ class Server:
         """
         self.logger.info("server closing")
 
+        with self.lock:
+            self.shutting_down = True
+            serving = self.serving
+
         # Stop accepting new connections.
         self.socket.close()
         if sys.platform != "win32":
@@ -394,7 +409,15 @@ class Server:
         # starts threads to handle them, meaning that self.handler_threads
         # won't get new entries.
         # Also reject OPENING connections with HTTP 503 — see handshake().
-        self.socket_closed.wait()
+        if serving:
+            self.socket_closed.wait()
+        else:
+            self.socket_closed.set()
+            if sys.platform != "win32":
+                try:
+                    self.shutdown_watcher.close()
+                except OSError:
+                    pass
 
         # Close OPEN connections.
         if close_connections:

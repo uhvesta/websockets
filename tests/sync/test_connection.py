@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 from websockets.exceptions import (
     ConcurrencyError,
+    ConnectionClosed,
     ConnectionClosedError,
     ConnectionClosedOK,
     PayloadTooBig,
@@ -688,6 +689,27 @@ class ClientConnectionTests(LoggingTestCase, ThreadTestCase):
             "no close frame received",
         )
         self.assertIsNone(exc.__cause__)
+
+    def test_close_socket_during_recv_events(self):
+        """close_socket running concurrently with recv_events does not log EOFError."""
+        first_sent = threading.Event()
+
+        def sender():
+            for _ in range(20):
+                try:
+                    self.remote_connection.send("hello")
+                except ConnectionClosed:
+                    break
+                first_sent.set()
+
+        thread = threading.Thread(target=sender)
+        with self.assertNoLogs("websockets", logging.ERROR):
+            thread.start()
+            first_sent.wait()
+            self.connection.close_socket()
+            self.connection.recv_events_thread.join()
+        thread.join()
+        self.assertNotIsInstance(self.connection.connection_exc, EOFError)
 
     # Test wait_closed.
 
